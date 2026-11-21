@@ -1,0 +1,74 @@
+parser grammar VectraParser;
+options {tokenVocab=VectraLexer;}
+
+program             : enterDecl* spaceDecl typeDecl* EOF ;
+
+enterDecl           : ENTER qualifiedName SEMICOLON ;
+spaceDecl           : SPACE qualifiedName SEMICOLON ;
+
+qualifiedName       : IDENTIFIER (DOT IDENTIFIER)* ;
+
+typeDecl            : classDecl ; // TODO: Add interfaces, enums (v2), and structs (v3)
+
+classDecl           : modifier* CLASS IDENTIFIER LEFT_BRACE member* RIGHT_BRACE ;
+member              : modifier* memberDecl;
+memberDecl          : ctorDecl
+                    | methodDecl
+                    | fieldDecl
+                    | propertyDecl
+                    ;
+
+methodDecl          : returnType IDENTIFIER LEFT_PAREN paramList? RIGHT_PAREN block ;
+fieldDecl           : type IDENTIFIER (EQUAL expr)? SEMICOLON ;
+propertyDecl        : type IDENTIFIER LEFT_BRACE accessor+ RIGHT_BRACE;
+ctorDecl            : IDENTIFIER LEFT_PAREN paramList? RIGHT_PAREN block;
+
+paramList           : param (COMMA param)* ;
+param               : type IDENTIFIER ;
+
+accessor            : modifier* (GET | SET) (block | SEMICOLON) ;
+modifier            : STATIC | PUBLIC | PRIVATE | PROTECTED | VIRTUAL | ABSTRACT | SEALED | READONLY ; // TODO: (v2) add async
+type                : INT | FLOAT | STRING | BOOL | IDENTIFIER;
+returnType          : type | VOID;
+
+block               : LEFT_BRACE statement* RIGHT_BRACE ;
+
+statement           : varDecl                                                               # VarDeclStmt
+                    | block                                                                 # BlockStmt
+                    | expr SEMICOLON                                                        # ExprStmt
+                    | IF LEFT_PAREN expr RIGHT_PAREN statement (ELSE statement)?            # IfStmnt
+                    | WHILE LEFT_PAREN expr RIGHT_PAREN statement                           # WhileStmt
+                    | FOR LEFT_PAREN forInit expr? SEMICOLON expr? RIGHT_PAREN statement    # ForStmt
+                    | RETURN expr? SEMICOLON                                                # ReturnStmt
+                    | BREAK SEMICOLON                                                       # BreakStmt
+                    | CONTINUE SEMICOLON                                                    # ContinueStmt
+                    ; // TODO: as, is, typeof, sizeof, yield, switch, try/catch/finally, throw
+
+varDecl             : LET IDENTIFIER EQUAL expr SEMICOLON
+                    | type IDENTIFIER (EQUAL expr)? SEMICOLON
+                    ;
+
+forInit             : varDecl
+                    | expr SEMICOLON
+                    | SEMICOLON
+                    ;
+                    
+expr                : obj=expr DOT name=IDENTIFIER                                          # GetExpr
+                    | obj=expr QUESTION_DOT name=IDENTIFIER                                 # OptionalGetExpr
+                    | callee=expr LEFT_PAREN argList? RIGHT_PAREN                           # CallExpr
+                    | op=(BANG | MINUS) right=expr                                          # UnaryExpr
+                    | left=expr op=(STAR | SLASH | PERCENT) right=expr                      # FactorExpr
+                    | left=expr op=(PLUS | MINUS) right=expr                                # TermExpr
+                    | left=expr op=(LESS | LESS_EQUAL | GREATER | GREATER_EQUAL) right=expr # ComparisonExpr
+                    | left=expr op=(EQUAL_EQUAL | BANG_EQUAL) right=expr                    # EqualityExpr
+                    | left=expr op=AND right=expr                                           # LogicalAndExpr
+                    | left=expr op=OR right=expr                                            # LogicalOrExpr
+                    | <assoc=right> target=expr EQUAL value=expr                            # AssignExpr
+                    | NEW typeName=IDENTIFIER LEFT_PAREN argList? RIGHT_PAREN               # NewExpr
+                    | LEFT_PAREN inner=expr RIGHT_PAREN                                     # GroupingExpr
+                    | name=IDENTIFIER                                                       # VariableExpr
+                    | THIS                                                                  # ThisExpr
+                    | literal=(INT_LITERAL | FLOAT_LITERAL | STRING_LITERAL | TRUE | FALSE | NULL) # LiteralExpr
+                    ;
+
+argList             : expr (COMMA expr)* ;
