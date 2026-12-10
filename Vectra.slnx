@@ -4,4 +4,5 @@
         <File Path="README.md" />
     </Folder>
     <Project Path="Vectra.Compiler\Vectra.Compiler.csproj" />
+    <Project Path="Vectra/Vectra.csproj" />
 </Solution>

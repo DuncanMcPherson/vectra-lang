@@ -36,7 +36,7 @@ block               : LEFT_BRACE statement* RIGHT_BRACE ;
 statement           : varDecl                                                               # VarDeclStmt
                     | block                                                                 # BlockStmt
                     | expr SEMICOLON                                                        # ExprStmt
-                    | IF LEFT_PAREN expr RIGHT_PAREN statement (ELSE statement)?            # IfStmnt
+                    | IF LEFT_PAREN expr RIGHT_PAREN statement (ELSE statement)?            # IfStmt
                     | WHILE LEFT_PAREN expr RIGHT_PAREN statement                           # WhileStmt
                     | FOR LEFT_PAREN forControl RIGHT_PAREN statement    # ForStmt
                     | RETURN expr? SEMICOLON                                                # ReturnStmt
