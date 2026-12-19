@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using Spectre.Console;
 using Spectre.Console.Cli;
+using Vectra.Cli;
 using Vectra.Compiler;
 
 namespace Vectra.Commands;
@@ -9,6 +11,9 @@ public class RunCommand : BaseCommand<RunCommand.Settings>
     public class Settings : BaseSettings
     {
         [CommandArgument(0, "<FILE>")] public string File { get; init; } = string.Empty;
+        [CommandOption("--ast")]
+        [Description("Pretty prints the AST before execution")]
+        public bool Ast { get; init; }
 
         public override ValidationResult Validate()
         {
@@ -20,25 +25,18 @@ public class RunCommand : BaseCommand<RunCommand.Settings>
     {
     }
 
+    // TODO: Branch on file type:
+    // *.vec: Single-file program
+    // *.vmod: Single-module program
+    // *.vpkg: Multi-module program
     public override int Execute(CommandContext context, Settings settings, CancellationToken ct)
     {
         var src = File.ReadAllText(settings.File);
+        var renderer = new DiagnosticRenderer(Console, settings.File, src);
         var res = TreeCompiler.Compile(src);
         if (!res.Success)
         {
-            foreach (var resDiagnostic in res.Diagnostics)
-            {
-                var (level, color) = resDiagnostic.Severity switch
-                {
-                    DiagnosticSeverity.Error => ("ERROR", "red"),
-                    DiagnosticSeverity.Warning => ("WARN", "ffa500"),
-                    _ => ("INFO", "white")
-                };
-
-                var message =
-                    $"[{color}][[{level}]][/]: {Markup.Escape(resDiagnostic.Message)} ({resDiagnostic.Line}:{resDiagnostic.Column})";
-                Console.MarkupLine(message);
-            }
+            renderer.RenderAll(res.Diagnostics);
 
             return 1;
         }
@@ -46,19 +44,16 @@ public class RunCommand : BaseCommand<RunCommand.Settings>
         var diagnostics = new List<Diagnostic>();
         var ast = AstBuilder.Build(res.Tree!, diagnostics);
 
-        foreach (var diag in diagnostics)
-        {
-            var (level, color) = diag.Severity switch
-            {
-                DiagnosticSeverity.Error => ("ERROR", "red"),
-                DiagnosticSeverity.Warning => ("WARN", "ffa500"),
-                _ => ("INFO", "white")
-            };
+        renderer.RenderAll(diagnostics);
 
-            var message =
-                $"[{color}][[{level}]] [[{diag.Code}]][/]: {Markup.Escape(diag.Message)} ({diag.Line}:{diag.Column})";
-            Console.MarkupLine(message);
+        if (settings.Ast)
+        {
+            var printer = new AstPrinter(Console);
+            printer.Print(ast);
+            return 0;
         }
+        
+        Console.MarkupLine("[yellow]Execution of programs not yet implemented");
         return 0;
     }
 }
