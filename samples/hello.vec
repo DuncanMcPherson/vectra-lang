@@ -1,0 +1,26 @@
+space Demo;
+
+class Counter {
+    int count = 0;
+    readonly int step;
+
+    Counter(int step) {
+        this.step = step;
+    }
+
+    int Next() {
+        count += step;
+        return count;
+    }
+}
+
+class Program {
+    static void Main() {
+        let counter = new Counter(2);
+        for (let i = 0; i < 3; i++) {
+            Console.PrintLine(counter.Next() as string);
+        }
+        float half = 1 as float / 2.0;
+        Console.PrintLine(half as string);
+    }
+}

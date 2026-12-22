@@ -3,6 +3,7 @@ using Spectre.Console;
 using Spectre.Console.Cli;
 using Vectra.Cli;
 using Vectra.Compiler;
+using Vectra.Compiler.Semantics;
 
 namespace Vectra.Commands;
 
@@ -53,7 +54,15 @@ public class RunCommand : BaseCommand<RunCommand.Settings>
             return 0;
         }
         
-        Console.MarkupLine("[yellow]Execution of programs not yet implemented");
+        if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+            return 1;
+
+        var semantic = SemanticAnalyzer.Analyze(ast);
+        renderer.RenderAll(semantic.Diagnostics);
+        if (!semantic.Success)
+            return 1;
+
+        Console.MarkupLine("[yellow]Execution of programs not yet implemented[/]");
         return 0;
     }
 }
