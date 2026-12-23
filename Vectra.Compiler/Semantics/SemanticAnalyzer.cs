@@ -27,6 +27,8 @@ public static class SemanticDiagnosticCodes
     public const string InvalidConstructorName = "VEC2021";
     public const string NotCallable = "VEC2022";
     public const string InvalidMemberAccess = "VEC2023";
+    public const string InvalidModifier = "VEC2024";
+    public const string MemberMustBeStatic = "VEC2025";
 }
 
 internal sealed class DiagnosticBag
