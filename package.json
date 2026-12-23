@@ -1,0 +1,24 @@
+{
+  "name": "vectra",
+  "version": "0.0.0",
+  "description": "Vectra is a statically typed, class-based programming language. Its compiler, vecc, is written in C# and uses ANTLR for lexing and parsing. The v1 goal is for Vectra to compile itself.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DuncanMcPherson/vectra-lang.git"
+  },
+  "author": "",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/DuncanMcPherson/vectra-lang/issues"
+  },
+  "homepage": "https://github.com/DuncanMcPherson/vectra-lang#readme",
+  "devDependencies": {
+    "@semantic-release/changelog": "^6.0.3",
+    "@semantic-release/git": "^10.0.1",
+    "semantic-release": "^25.0.9"
+  }
+}

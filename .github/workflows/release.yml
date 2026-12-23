@@ -1,0 +1,123 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+  
+jobs:
+  version:
+    name: Generate Release Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.semantic.outputs.new_release_version }}
+      new_release: ${{ steps.semantic.outputs.new_release_published }}
+      tag: ${{ steps.semantic.outputs.new_release_git_tag }}
+      notes: ${{ steps.semantic.outputs.new_release_notes }}
+    steps:
+      - name: Create App Token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install Dependencies
+        run: npm ci
+      - name: Generate Version
+        id: semantic
+        uses: cycjimmy/semantic-release-action@v8
+        with:
+          semantic_version: 25
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+  build:
+    needs: version
+    runs-on: ubuntu-latest
+    if: ${{ needs.version.outputs.new_release == 'true' }}
+    strategy:
+      matrix:
+        rid: [win-x64, linux-x64, osx-x64]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        run: |
+          dotnet publish Vectra/Vectra.csproj \
+          --configuration Release \
+          --runtime ${{ matrix.rid }} \
+          --self-contained true \
+          -p:PublishSingleFile=true \
+          --output ./publish/${{ matrix.rid }} \
+          -p:Version=${{ needs.version.outputs.version }}
+      - name: Create zip
+        run: |
+          zip -j ./publish/${{ matrix.rid }}/vectra-${{ matrix.rid }}.zip \
+          ./publish/${{ matrix.rid }}/*
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.rid }}
+          path: ./publish/${{ matrix.rid }}/*.zip
+  sync:
+    name: Sync master into dev
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create App Token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          token: '${{ steps.app-token.outputs.token }}'
+      - name: Sync master
+        env:
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${APP_SLUG}[bot]@users.noreply.github.com"
+          git fetch origin master dev
+          git checkout -B dev origin/dev
+          git merge origin/master -m "chore: symc master into dev [skip ci]"
+          git push origin dev
+  release:
+    name: Publish Release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: ./release-assets
+      - name: Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: ./release-assets/*.zip
+          tag_name: ${{ needs.version.outputs.tag }}
+          body: ${{ needs.version.outputs.notes }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
