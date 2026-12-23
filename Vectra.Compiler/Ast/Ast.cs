@@ -36,7 +36,7 @@ public abstract record TypeDecl(Span Span, Modifiers Modifiers, string Name) : N
 public enum Modifiers
 {
     None = 0, Static = 1, Public = 2, Private = 4, Protected = 8,
-    Virtual = 16, Abstract = 32, Sealed = 64, Readonly = 128,
+    Virtual = 16, Abstract = 32, Sealed = 64, Readonly = 128, Override = 256,
 }
 
 public sealed record TypeRef(Span Span, string Name) : Node(Span); // "int", "float", "string", "bool", or a class name
