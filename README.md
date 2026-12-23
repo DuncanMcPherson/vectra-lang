@@ -82,6 +82,8 @@ dotnet run --project Vectra -- run samples/hello.vec
 - `dev` is the default branch. Open pull requests against it.
 - `master` holds stable releases. Merge `dev` into it with a merge commit, not a squash, so that release history stays intact.
 
+**NOTE: Do NOT open pull requests targeting `master` from feature branches. ALL feature branches get merged into `dev` first**
+
 ## Commit messages
 
 Versions come from commit messages, using [semantic-release](https://semantic-release.gitbook.io/) with its default (Angular) convention.
