@@ -114,9 +114,13 @@ public static class SemanticAnalyzer
                             NewChecker(false).CheckCallable(Array.Empty<ParameterSymbol>(), accessor.Body,
                                 propertySymbol.Type);
                         else
+                        {
+                            var value = new ParameterSymbol("value", propertySymbol.Type);
+                            model.SetSymbol(accessor, value);
                             NewChecker(false).CheckCallable(
-                                new[] { new ParameterSymbol("value", propertySymbol.Type) }, accessor.Body,
+                                [value], accessor.Body,
                                 VTypes.Void);
+                        }
                     }
 
                     break;
