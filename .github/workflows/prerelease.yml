@@ -1,0 +1,112 @@
+name: Prerelease
+
+on:
+  push:
+    branches:
+      - dev
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: prerelease
+  cancel-in-progress: false
+  
+jobs:
+  version:
+    name: Generate prerelease version
+    runs-on: ubuntu-latest
+    outputs: 
+      version: ${{ steps.semantic.outputs.new_release_version }}
+      new_release: ${{ steps.semantic.outputs.new_release_published }}
+      tag: ${{ steps.semantic.outputs.new_release_git_tag }}
+      notes: ${{ steps.semantic.outputs.new_release_notes }}
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        name: Setup Node
+        with:
+          node-version: 24
+      - name: Install Dependencies
+        run: npm ci
+      - name: Generate version
+        id: semantic
+        uses: cycjimmy/semantic-release-action@v8
+        with:
+          semantic_version: 25
+          dry_run: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  build:
+    needs: version
+    runs-on: ubuntu-latest
+    if: ${{ needs.version.outputs.new_release == 'true' }}
+    strategy:
+      matrix:
+        rid: [win-x64, linux-x64, osx-x64]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        run: |
+          dotnet publish Vectra/Vectra.csproj \
+          --configuration Release \
+          --runtime ${{ matrix.rid }} \
+          --self-contained true \
+          -p:PublishSingleFile=true \
+          --output ./publish/${{ matrix.rid }} \
+          -p:Version=${{ needs.version.outputs.version }}
+      - name: Create zip
+        run: |
+          zip -j ./publish/${{ matrix.rid }}/vectra-${{ matrix.rid }}.zip \
+          ./publish/${{ matrix.rid }}/*
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: drop-${{ matrix.rid }}
+          path: ./publish/${{ matrix.rid }}/*.zip
+  release:
+    name: Publish Release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        name: Setup Node
+        with:
+          node-version: 24
+      - name: Install Dependencies
+        run: npm ci
+      - name: Generate version
+        uses: cycjimmy/semantic-release-action@v8
+        with:
+          semantic_version: 25
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: drop-*
+          merge-multiple: true
+          path: ./release-assets
+      - name: Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: ./release-assets/*.zip
+          tag_name: ${{ needs.version.outputs.tag }}
+          prerelease: true
+          body: ${{ needs.version.outputs.notes }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
