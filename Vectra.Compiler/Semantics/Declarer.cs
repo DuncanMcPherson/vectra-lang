@@ -1,0 +1,187 @@
+using Vectra.Compiler.Ast;
+
+namespace Vectra.Compiler.Semantics;
+
+internal sealed record ClassEntry(ClassSymbol Symbol, ClassDecl Declaration, UnitContext Context);
+
+/// <summary>Passes 1 and 2: build the symbol table and give every member a resolved signature.</summary>
+internal sealed class Declarer
+{
+    private readonly SemanticModel _model;
+    private readonly DiagnosticBag _diag;
+    private readonly TypeResolver _types;
+
+    public Declarer(SemanticModel model, DiagnosticBag diag, TypeResolver types)
+    {
+        _model = model;
+        _diag = diag;
+        _types = types;
+    }
+
+    public List<ClassEntry> Entries { get; } = new();
+
+    public void Run(IReadOnlyList<CompilationUnit> units)
+    {
+        var table = _model.Table;
+        var stdlib = Stdlib.Register(table);
+
+        // Create every space first so an `enter` may name a space declared in a file that comes later.
+        var contexts = new List<(CompilationUnit Unit, UnitContext Context)>();
+        foreach (var unit in units)
+        {
+            var space = table.GetOrCreateSpace(unit.Space.Name.Segments);
+            contexts.Add((unit, new UnitContext(space)));
+        }
+
+        foreach (var (unit, ctx) in contexts)
+        {
+            ctx.Entered.Add(stdlib);
+            foreach (var enter in unit.Enters)
+            {
+                var target = table.FindSpace(enter.Name.Segments);
+                if (target is null)
+                    _diag.Error(SemanticDiagnosticCodes.UnknownSpace, enter.Span,
+                        $"Unknown space '{enter.Name.FullName}'.");
+                else if (!ctx.Entered.Contains(target))
+                    ctx.Entered.Add(target);
+            }
+
+            foreach (var typeDecl in unit.Space.Types)
+            {
+                if (typeDecl is not ClassDecl classDecl) continue;
+
+                var space = ctx.Space;
+                if (space.Classes.ContainsKey(classDecl.Name))
+                {
+                    _diag.Error(SemanticDiagnosticCodes.DuplicateType, classDecl.Span,
+                        $"Space '{space.FullName}' already declares a type named '{classDecl.Name}'.");
+                    continue;
+                }
+
+                var symbol = new ClassSymbol(classDecl.Name, space, classDecl, classDecl.Modifiers);
+                space.Classes[classDecl.Name] = symbol;
+                _model.SetSymbol(classDecl, symbol);
+                Entries.Add(new ClassEntry(symbol, classDecl, ctx));
+            }
+        }
+
+        foreach (var entry in Entries)
+            DeclareMembers(entry);
+    }
+
+    private void DeclareMembers(ClassEntry entry)
+    {
+        var cls = entry.Symbol;
+        var ctx = entry.Context;
+
+        foreach (var member in entry.Declaration.Members)
+        {
+            switch (member)
+            {
+                case FieldDecl field:
+                {
+                    var type = _types.Resolve(field.Type, ctx);
+                    var symbol = new FieldSymbol(field.Name, cls, type, field.Modifiers);
+                    if (AddData(cls, symbol, field.Span)) _model.SetSymbol(field, symbol);
+                    break;
+                }
+
+                case PropertyDecl property:
+                {
+                    var type = _types.Resolve(property.Type, ctx);
+                    foreach (var kind in new[] { AccessorKind.Get, AccessorKind.Set })
+                    {
+                        if (property.Accessors.Count(a => a.Kind == kind) > 1)
+                            _diag.Error(SemanticDiagnosticCodes.DuplicateMember, property.Span,
+                                $"Property '{property.Name}' declares more than one '{kind.ToString().ToLowerInvariant()}' accessor.");
+                    }
+
+                    var symbol = new PropertySymbol(property.Name, cls, type, property.Modifiers,
+                        property.Accessors.Any(a => a.Kind == AccessorKind.Get),
+                        property.Accessors.Any(a => a.Kind == AccessorKind.Set));
+                    if (AddData(cls, symbol, property.Span)) _model.SetSymbol(property, symbol);
+                    break;
+                }
+
+                case MethodDecl method:
+                {
+                    var returnType = method.ReturnType is null ? VTypes.Void : _types.Resolve(method.ReturnType, ctx);
+                    var parameters = DeclareParams(method.Params, ctx);
+                    var symbol = new MethodSymbol(method.Name, cls, returnType, parameters, method.Modifiers);
+
+                    if (cls.DataMembers.ContainsKey(method.Name))
+                        _diag.Error(SemanticDiagnosticCodes.DuplicateMember, method.Span,
+                            $"'{cls.Name}' already declares a field or property named '{method.Name}'.");
+                    else if (cls.Methods.Any(m => m.Name == method.Name && SameSignature(m, symbol)))
+                        _diag.Error(SemanticDiagnosticCodes.DuplicateMember, method.Span,
+                            $"'{cls.Name}' already declares method '{method.Name}' with the same parameter types.");
+                    else
+                    {
+                        cls.Methods.Add(symbol);
+                        _model.SetSymbol(method, symbol);
+                    }
+
+                    break;
+                }
+
+                case ConstructorDecl ctor:
+                {
+                    if (ctor.Name != cls.Name)
+                        _diag.Error(SemanticDiagnosticCodes.InvalidConstructorName, ctor.Span,
+                            $"Constructor name '{ctor.Name}' must match its class '{cls.Name}'.");
+
+                    var parameters = DeclareParams(ctor.Params, ctx);
+                    var symbol = new ConstructorSymbol(cls, parameters, ctor.Modifiers);
+                    if (cls.Constructors.Any(c => SameSignature(c, symbol)))
+                        _diag.Error(SemanticDiagnosticCodes.DuplicateMember, ctor.Span,
+                            $"'{cls.Name}' already declares a constructor with the same parameter types.");
+                    else
+                    {
+                        cls.Constructors.Add(symbol);
+                        _model.SetSymbol(ctor, symbol);
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        // A class that declares no constructor gets an implicit parameterless one.
+        if (cls.Constructors.Count == 0)
+            cls.Constructors.Add(new ConstructorSymbol(cls, Array.Empty<ParameterSymbol>(), Modifiers.Public));
+    }
+
+    private bool AddData(ClassSymbol cls, DataMemberSymbol symbol, Span span)
+    {
+        if (cls.DataMembers.ContainsKey(symbol.Name) || cls.Methods.Any(m => m.Name == symbol.Name))
+        {
+            _diag.Error(SemanticDiagnosticCodes.DuplicateMember, span,
+                $"'{cls.Name}' already declares a member named '{symbol.Name}'.");
+            return false;
+        }
+
+        cls.DataMembers[symbol.Name] = symbol;
+        return true;
+    }
+
+    private List<ParameterSymbol> DeclareParams(IReadOnlyList<Param> parameters, UnitContext ctx)
+    {
+        var result = new List<ParameterSymbol>();
+        foreach (var param in parameters)
+        {
+            var type = _types.Resolve(param.Type, ctx);
+            if (result.Any(p => p.Name == param.Name))
+                _diag.Error(SemanticDiagnosticCodes.DuplicateLocal, param.Span, $"Duplicate parameter '{param.Name}'.");
+
+            var symbol = new ParameterSymbol(param.Name, type);
+            result.Add(symbol);
+            _model.SetSymbol(param, symbol);
+        }
+
+        return result;
+    }
+
+    private static bool SameSignature(ICallableSymbol a, ICallableSymbol b) =>
+        a.Parameters.Count == b.Parameters.Count &&
+        a.Parameters.Zip(b.Parameters).All(p => ReferenceEquals(p.First.Type, p.Second.Type));
+}
