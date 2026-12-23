@@ -5,6 +5,7 @@ on:
     branches:
       - dev
       - master
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -14,8 +15,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  validate:
+    name: Validate target branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only dev may merge into master
+        if: github.base_ref == 'master'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [[ "$HEAD_REF" != "dev" || "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]]; then
+            echo "::error::Only this repository's dev branch can open a PR into master."
+            exit 1
+          fi
   build:
     runs-on: ubuntu-latest
+    needs: validate
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
