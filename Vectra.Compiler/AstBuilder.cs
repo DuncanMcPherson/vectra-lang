@@ -99,6 +99,7 @@ public sealed class AstBuilder : VectraParserBaseVisitor<Node>
                 VectraParser.ABSTRACT => Modifiers.Abstract,
                 VectraParser.SEALED => Modifiers.Sealed,
                 VectraParser.READONLY => Modifiers.Readonly,
+                VectraParser.OVERRIDE => Modifiers.Override,
                 _ => throw new InvalidOperationException($"Unhandled modifier token '{modifier.GetText()}'."),
             };
 
