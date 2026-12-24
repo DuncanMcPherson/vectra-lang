@@ -50,6 +50,7 @@ internal sealed class Declarer
             {
                 if (typeDecl is not ClassDecl classDecl) continue;
 
+                InvalidModifiers(classDecl, Modifiers.Virtual, Modifiers.Readonly, Modifiers.Override);
                 var space = ctx.Space;
                 if (space.Classes.ContainsKey(classDecl.Name))
                 {
@@ -80,6 +81,8 @@ internal sealed class Declarer
             {
                 case FieldDecl field:
                 {
+                    RequireStatic(field, cls);
+                    InvalidModifiers(field, Modifiers.Sealed, Modifiers.Abstract, Modifiers.Virtual, Modifiers.Override);
                     var type = _types.Resolve(field.Type, ctx);
                     var symbol = new FieldSymbol(field.Name, cls, type, field.Modifiers);
                     if (AddData(cls, symbol, field.Span)) _model.SetSymbol(field, symbol);
@@ -88,6 +91,8 @@ internal sealed class Declarer
 
                 case PropertyDecl property:
                 {
+                    RequireStatic(property, cls);
+                    InvalidModifiers(property, Modifiers.Sealed, Modifiers.Abstract, Modifiers.Virtual, Modifiers.Override);
                     var type = _types.Resolve(property.Type, ctx);
                     foreach (var kind in new[] { AccessorKind.Get, AccessorKind.Set })
                     {
@@ -105,6 +110,8 @@ internal sealed class Declarer
 
                 case MethodDecl method:
                 {
+                    RequireStatic(method, cls);
+                    InvalidModifiers(method, Modifiers.Readonly, Modifiers.Sealed, Modifiers.Override); // TODO: Remove override when we implement inheritance and overriding base methods
                     var returnType = method.ReturnType is null ? VTypes.Void : _types.Resolve(method.ReturnType, ctx);
                     var parameters = DeclareParams(method.Params, ctx);
                     var symbol = new MethodSymbol(method.Name, cls, returnType, parameters, method.Modifiers);
@@ -129,7 +136,11 @@ internal sealed class Declarer
                     if (ctor.Name != cls.Name)
                         _diag.Error(SemanticDiagnosticCodes.InvalidConstructorName, ctor.Span,
                             $"Constructor name '{ctor.Name}' must match its class '{cls.Name}'.");
+                    if ((cls.Modifiers & Modifiers.Static) != 0)
+                        _diag.Error(SemanticDiagnosticCodes.InvalidModifier, ctor.Span,
+                            $"Static class '{cls.Name}' cannot declare a constructor.");
 
+                    InvalidModifiers(ctor, Modifiers.Readonly, Modifiers.Abstract, Modifiers.Sealed, Modifiers.Virtual, Modifiers.Override);
                     var parameters = DeclareParams(ctor.Params, ctx);
                     var symbol = new ConstructorSymbol(cls, parameters, ctor.Modifiers);
                     if (cls.Constructors.Any(c => SameSignature(c, symbol)))
@@ -147,9 +158,50 @@ internal sealed class Declarer
         }
 
         // A class that declares no constructor gets an implicit parameterless one.
-        if (cls.Constructors.Count == 0)
-            cls.Constructors.Add(new ConstructorSymbol(cls, Array.Empty<ParameterSymbol>(), Modifiers.Public));
+        if (cls.Constructors.Count == 0 && (cls.Modifiers & Modifiers.Static) == 0)
+            cls.Constructors.Add(new ConstructorSymbol(cls, [], Modifiers.Public));
     }
+
+    private void RequireStatic(Member member, ClassSymbol cls)
+    {
+        if ((cls.Modifiers & Modifiers.Static) != 0 && (member.Modifiers & Modifiers.Static) == 0)
+        {
+            _diag.Error(SemanticDiagnosticCodes.MemberMustBeStatic, member.Span, $"Members of static class '{cls.Name}' must be static.");
+        }
+    }
+
+    private void InvalidModifiers(Member member, params Modifiers[] modifiers)
+    {
+        var bad = modifiers
+            .Where(m => (member.Modifiers & m) != 0)
+            .Select(m => $"'{m.ToString().ToLowerInvariant()}'")
+            .ToList();
+
+        if (bad.Count <= 0) return;
+        var (role, name) = GetMemberNameAndRole(member);
+        _diag.Error(SemanticDiagnosticCodes.InvalidModifier, member.Span,
+            $"{role} '{name}' cannot be declared as {string.Join(" or ", bad)}");
+    }
+
+    private void InvalidModifiers(TypeDecl type, params Modifiers[] modifiers)
+    {
+        var bad = modifiers
+            .Where(m => (type.Modifiers & m) != 0)
+            .Select(m => $"'{m.ToString().ToLowerInvariant()}'")
+            .ToList();
+
+        if (bad.Count <= 0) return;
+        _diag.Error(SemanticDiagnosticCodes.InvalidModifier, type.Span, $"Type '{type.Name}' cannot be declared as {string.Join(" or ", bad)}");
+    }
+
+    private (string Role, string Name) GetMemberNameAndRole(Member member) => member switch
+    {
+        FieldDecl field => ("Field", field.Name),
+        PropertyDecl prop => ("Property", prop.Name),
+        MethodDecl method => ("Method", method.Name),
+        ConstructorDecl ctor => ("Constructor", ctor.Name),
+        _ => throw new ArgumentOutOfRangeException(nameof(member), member, null)
+    };
 
     private bool AddData(ClassSymbol cls, DataMemberSymbol symbol, Span span)
     {

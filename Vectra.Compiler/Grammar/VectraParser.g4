@@ -27,7 +27,7 @@ paramList           : param (COMMA param)* ;
 param               : type IDENTIFIER ;
 
 accessor            : modifier* (GET | SET) (block | SEMICOLON) ;
-modifier            : STATIC | PUBLIC | PRIVATE | PROTECTED | VIRTUAL | ABSTRACT | SEALED | READONLY ; // TODO: (v2) add async
+modifier            : STATIC | PUBLIC | PRIVATE | PROTECTED | VIRTUAL | ABSTRACT | SEALED | READONLY | OVERRIDE; // TODO: (v2) add async
 type                : INT | FLOAT | STRING | BOOL | IDENTIFIER;
 returnType          : type | VOID;
 

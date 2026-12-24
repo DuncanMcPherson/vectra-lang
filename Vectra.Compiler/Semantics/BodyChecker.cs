@@ -14,12 +14,14 @@ internal sealed class BodyChecker
     private readonly ClassSymbol _class;
     private readonly UnitContext _ctx;
     private readonly bool _inConstructor;
+    private readonly bool _isStatic;
+    private int _loopDepth;
 
     private readonly List<Dictionary<string, TypedSymbol>> _scopes = new();
     private VType _returnType = VTypes.Void;
 
     public BodyChecker(SemanticModel model, DiagnosticBag diag, TypeResolver types, ClassSymbol cls,
-        UnitContext ctx, bool inConstructor)
+        UnitContext ctx, bool inConstructor, bool isStatic)
     {
         _model = model;
         _diag = diag;
@@ -27,6 +29,7 @@ internal sealed class BodyChecker
         _class = cls;
         _ctx = ctx;
         _inConstructor = inConstructor;
+        _isStatic = isStatic;
     }
 
     // ---------- Entry points ----------
@@ -47,6 +50,9 @@ internal sealed class BodyChecker
         // The body shares the parameters' scope, so a local cannot redeclare a parameter.
         foreach (var statement in body.Statements)
             CheckStmt(statement);
+        
+        if (!ReferenceEquals(returnType, VTypes.Void) && body.Statements.All(CanComplete))
+            _diag.Error(SemanticDiagnosticCodes.MissingReturn, body.Span, "Not all code paths return a value");
 
         PopScope();
     }
@@ -109,23 +115,31 @@ internal sealed class BodyChecker
                 break;
             case WhileStmt whileStmt:
                 RequireBool(whileStmt.Condition);
-                CheckEmbedded(whileStmt.Body);
+                CheckLoopBody(whileStmt.Body);
                 break;
             case ForStmt forStmt:
                 PushScope();
                 if (forStmt.Init is not null) CheckStmt(forStmt.Init);
                 if (forStmt.Condition is not null) RequireBool(forStmt.Condition);
                 if (forStmt.Step is not null) CheckExpr(forStmt.Step);
-                CheckEmbedded(forStmt.Body);
+                CheckLoopBody(forStmt.Body);
                 PopScope();
                 break;
             case ReturnStmt ret:
                 CheckReturn(ret);
                 break;
-            case BreakStmt:
-            case ContinueStmt:
-                break; // "outside of a loop" checking is a later pass
+            case BreakStmt or ContinueStmt when _loopDepth == 0:
+                _diag.Error(SemanticDiagnosticCodes.OutsideLoop, statement.Span,
+                    $"'{(statement is BreakStmt ? "break" : "continue")}' can only be used inside a loop.");
+                break;
         }
+    }
+
+    private void CheckLoopBody(Stmt body)
+    {
+        _loopDepth++;
+        CheckEmbedded(body);
+        _loopDepth--;
     }
 
     // The body of an if/while/for gets its own scope even without braces.
@@ -209,6 +223,8 @@ internal sealed class BodyChecker
         switch (expr)
         {
             case LiteralExpr literal:
+                if (literal is { Kind: LiteralKind.Int, Value: long and (> int.MaxValue or < int.MinValue)})
+                    _diag.Error(DiagnosticCodes.LiteralOutOfRange, literal.Span, "Integer literal is out of range for 'int'");
                 return literal.Kind switch
                 {
                     LiteralKind.Int => VTypes.Int,
@@ -220,7 +236,10 @@ internal sealed class BodyChecker
             case VariableExpr variable:
                 return CheckVariable(variable, read: true, write: false);
             case ThisExpr:
-                return _class.Type;
+                if (!_isStatic) return _class.Type;
+                _diag.Error(SemanticDiagnosticCodes.InvalidMemberAccess, expr.Span,
+                    "'this' cannot be used in a static context.");
+                return VTypes.Error;
             case UnaryExpr unary:
                 return CheckUnary(unary);
             case BinaryExpr binary:
@@ -438,6 +457,9 @@ internal sealed class BodyChecker
         var data = FindData(_class, variable.Name);
         if (data is not null)
         {
+            if (_isStatic && !data.IsStatic)
+                _diag.Error(SemanticDiagnosticCodes.InvalidMemberAccess, variable.Span,
+                    $"Cannot use instance member '{variable.Name}' from a static context.");
             _model.SetSymbol(variable, data);
             CheckDataAccess(data, variable.Span, read, write, viaThis: true);
             return data.Type;
@@ -640,6 +662,9 @@ internal sealed class BodyChecker
 
         var chosen = PickOverload(candidates, args, call.Span, display);
         if (chosen is null) return VTypes.Error;
+        if (_isStatic && call.Callee is VariableExpr && !chosen.IsStatic)
+            _diag.Error(SemanticDiagnosticCodes.InvalidMemberAccess, call.Span,
+                $"Cannot use instance method '{display}' from a static context.");
 
         _model.SetSymbol(call, chosen);
         return chosen.ReturnType;
@@ -696,4 +721,25 @@ internal sealed class BodyChecker
             $"No overload of '{display}' accepts ({string.Join(", ", args)}).");
         return null;
     }
+
+    private static bool CanComplete(Stmt stmt) => stmt switch
+    {
+        ReturnStmt or BreakStmt or ContinueStmt => false,
+        BlockStmt block => block.Statements.All(CanComplete),
+        IfStmt i => i.Else is null || CanComplete(i.Then) || CanComplete(i.Else),
+        WhileStmt w => !IsAlwaysTrue(w.Condition) || HasBreak(w.Body),
+        ForStmt f => (f.Condition is not null && !IsAlwaysTrue(f.Condition)) || HasBreak(f.Body),
+        _ => true
+    };
+
+    private static bool IsAlwaysTrue(Expr condition) =>
+        condition is LiteralExpr { Kind: LiteralKind.Bool, Value: true };
+
+    private static bool HasBreak(Stmt stmt) => stmt switch
+    {
+        BreakStmt => true,
+        BlockStmt block => block.Statements.Any(HasBreak),
+        IfStmt i => HasBreak(i.Then) || (i.Else is not null && HasBreak(i.Else)),
+        _ => false
+    };
 }
