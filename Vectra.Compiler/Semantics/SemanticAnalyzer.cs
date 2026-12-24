@@ -29,6 +29,8 @@ public static class SemanticDiagnosticCodes
     public const string InvalidMemberAccess = "VEC2023";
     public const string InvalidModifier = "VEC2024";
     public const string MemberMustBeStatic = "VEC2025";
+    public const string OutsideLoop = "VEC2026";
+    public const string MissingReturn = "VEC2027";
 }
 
 internal sealed class DiagnosticBag
@@ -96,16 +98,17 @@ public static class SemanticAnalyzer
 
     private static void CheckClass(ClassEntry entry, SemanticModel model, DiagnosticBag diag, TypeResolver types)
     {
-        BodyChecker NewChecker(bool inConstructor) =>
-            new(model, diag, types, entry.Symbol, entry.Context, inConstructor);
+        BodyChecker NewChecker(bool inConstructor, bool isStatic) =>
+            new(model, diag, types, entry.Symbol, entry.Context, inConstructor, isStatic);
 
         foreach (var member in entry.Declaration.Members)
         {
             var symbol = model.SymbolOf(member);
+            var isStatic = (member.Modifiers & Modifiers.Static) != 0;
             switch (member)
             {
                 case FieldDecl { Initializer: not null } field when symbol is FieldSymbol fieldSymbol:
-                    NewChecker(false).CheckInitializer(field.Initializer, fieldSymbol.Type);
+                    NewChecker(false, isStatic).CheckInitializer(field.Initializer, fieldSymbol.Type);
                     break;
 
                 case PropertyDecl property when symbol is PropertySymbol propertySymbol:
@@ -113,13 +116,13 @@ public static class SemanticAnalyzer
                     {
                         if (accessor.Body is null) continue; // auto accessor
                         if (accessor.Kind == AccessorKind.Get)
-                            NewChecker(false).CheckCallable(Array.Empty<ParameterSymbol>(), accessor.Body,
+                            NewChecker(false, isStatic).CheckCallable(Array.Empty<ParameterSymbol>(), accessor.Body,
                                 propertySymbol.Type);
                         else
                         {
                             var value = new ParameterSymbol("value", propertySymbol.Type);
                             model.SetSymbol(accessor, value);
-                            NewChecker(false).CheckCallable(
+                            NewChecker(false, isStatic).CheckCallable(
                                 [value], accessor.Body,
                                 VTypes.Void);
                         }
@@ -128,11 +131,11 @@ public static class SemanticAnalyzer
                     break;
 
                 case MethodDecl method when symbol is MethodSymbol methodSymbol:
-                    NewChecker(false).CheckCallable(methodSymbol.Parameters, method.Body, methodSymbol.ReturnType);
+                    NewChecker(false, isStatic).CheckCallable(methodSymbol.Parameters, method.Body, methodSymbol.ReturnType);
                     break;
 
                 case ConstructorDecl ctor when symbol is ConstructorSymbol ctorSymbol:
-                    NewChecker(true).CheckCallable(ctorSymbol.Parameters, ctor.Body, VTypes.Void);
+                    NewChecker(true, isStatic).CheckCallable(ctorSymbol.Parameters, ctor.Body, VTypes.Void);
                     break;
             }
         }
