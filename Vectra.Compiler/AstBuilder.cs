@@ -201,11 +201,13 @@ public sealed class AstBuilder : VectraParserBaseVisitor<Node>
         return new PostfixExpr(SpanOf(ctx), target, op);
     }
 
-    public override Node VisitUnaryExpr(VectraParser.UnaryExprContext ctx) =>
-        new UnaryExpr(
-            SpanOf(ctx),
-            ctx.op.Type == VectraParser.BANG ? UnaryOp.Not : UnaryOp.Negate,
-            BuildExpr(ctx.right));
+    public override Node VisitUnaryExpr(VectraParser.UnaryExprContext ctx)
+    {
+        var operand = BuildExpr(ctx.right);
+        if (ctx.op.Type == VectraParser.MINUS && operand is LiteralExpr { Kind: LiteralKind.Int, Value: long value })
+            return new LiteralExpr(SpanOf(ctx), LiteralKind.Int, -value);
+        return new UnaryExpr(SpanOf(ctx), ctx.op.Type == VectraParser.BANG ? UnaryOp.Not : UnaryOp.Negate, operand);
+    }
 
     public override Node VisitCastExpr(VectraParser.CastExprContext ctx) =>
         new CastExpr(SpanOf(ctx), BuildExpr(ctx.operand), TypeOf(ctx.targetType));
