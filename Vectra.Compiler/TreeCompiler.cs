@@ -17,6 +17,7 @@ public sealed record Diagnostic(
     int Column,
     int Length,
     string Message,
+    string Path,
     DiagnosticSeverity Severity);
 
 public static class DiagnosticCodes
@@ -40,13 +41,17 @@ public sealed record ParseResult(
 
 public static class TreeCompiler
 {
-    public static ParseResult Compile(string source)
+    public static ParseResult Compile(string path)
     {
+        var source = File.ReadAllText(path);
         var lexer = new VectraLexer(CharStreams.fromString(source));
         lexer.RemoveErrorListeners();
 
         var tokens = new CommonTokenStream(lexer);
         tokens.Fill();
+
+        if (IsEmpty(tokens))
+            return new ParseResult(null, []);
 
         var diagnostics = new List<Diagnostic>();
         foreach (var token in tokens.GetTokens())
@@ -54,10 +59,10 @@ public static class TreeCompiler
             switch (token.Type)
             {
                 case VectraLexer.UNTERMINATED_STRING:
-                    diagnostics.Add(new(DiagnosticCodes.UnterminatedString, token.Line, token.Column, LengthOf(token), "Unterminated string literal.", DiagnosticSeverity.Error));
+                    diagnostics.Add(new(DiagnosticCodes.UnterminatedString, token.Line, token.Column, LengthOf(token), "Unterminated string literal.", path, DiagnosticSeverity.Error));
                     break;
                 case VectraLexer.ERROR_CHAR:
-                    diagnostics.Add(new(DiagnosticCodes.UnexpectedCharacter, token.Line, token.Column, LengthOf(token), $"Unexpected character '{token.Text}'.", DiagnosticSeverity.Error));
+                    diagnostics.Add(new(DiagnosticCodes.UnexpectedCharacter, token.Line, token.Column, LengthOf(token), $"Unexpected character '{token.Text}'.", path, DiagnosticSeverity.Error));
                     break;
             }
         }
@@ -67,7 +72,7 @@ public static class TreeCompiler
 
         var parser = new VectraParser(tokens);
         parser.RemoveErrorListeners();
-        var listener = new CollectingErrorListener();
+        var listener = new CollectingErrorListener(path);
         parser.AddErrorListener(listener);
 
         var tree = parser.program();
@@ -81,16 +86,19 @@ public static class TreeCompiler
     }
 
     internal static int LengthOf(IToken token) => Math.Max(1, token.StopIndex - token.StartIndex + 1);
+
+    private static bool IsEmpty(CommonTokenStream stream) => stream.GetTokens().All(t => t.Channel == Lexer.Hidden || t.Type == Lexer.Eof);
 }
 
-internal sealed class CollectingErrorListener : BaseErrorListener
+internal sealed class CollectingErrorListener(string path) : BaseErrorListener
 {
     public List<Diagnostic> Diagnostics { get; } = [];
+    private string Path { get; } = path;
 
-    public override void SyntaxError(TextWriter output, IRecognizer recognizer, IToken offendingSymbol, int line,
+    public override void SyntaxError(TextWriter output, IRecognizer recognizer, IToken? offendingSymbol, int line,
         int charPositionInLine, string msg, RecognitionException e)
     {
         var length = offendingSymbol is null ? 1 : TreeCompiler.LengthOf(offendingSymbol);
-        Diagnostics.Add(new(DiagnosticCodes.SyntaxError, line, charPositionInLine, length, msg, DiagnosticSeverity.Error));
+        Diagnostics.Add(new(DiagnosticCodes.SyntaxError, line, charPositionInLine, length, msg, Path, DiagnosticSeverity.Error));
     }
 }

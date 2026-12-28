@@ -39,8 +39,8 @@ internal sealed class DiagnosticBag
 
     public IReadOnlyList<Diagnostic> Items => _items;
 
-    public void Error(string code, Span span, string message) =>
-        _items.Add(new Diagnostic(code, span.Line, span.Column, span.Length, message, DiagnosticSeverity.Error));
+    public void Error(string code, Span span, string message, string path) =>
+        _items.Add(new Diagnostic(code, span.Line, span.Column, span.Length, message, path, DiagnosticSeverity.Error));
 }
 
 /// <summary>
@@ -99,7 +99,7 @@ public static class SemanticAnalyzer
     private static void CheckClass(ClassEntry entry, SemanticModel model, DiagnosticBag diag, TypeResolver types)
     {
         BodyChecker NewChecker(bool inConstructor, bool isStatic) =>
-            new(model, diag, types, entry.Symbol, entry.Context, inConstructor, isStatic);
+            new(model, diag, types, entry.Symbol, entry.Context, entry.FileName, inConstructor, isStatic);
 
         foreach (var member in entry.Declaration.Members)
         {
