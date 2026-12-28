@@ -15,17 +15,22 @@ namespace Vectra.Compiler;
 public sealed class AstBuilder : VectraParserBaseVisitor<Node>
 {
     private readonly List<Diagnostic> _diagnostics;
+    private readonly string _path;
 
-    private AstBuilder(List<Diagnostic> diagnostics) => _diagnostics = diagnostics;
+    private AstBuilder(List<Diagnostic> diagnostics, string path)
+    {
+        _diagnostics = diagnostics;
+        _path = path;
+    }
 
-    public static CompilationUnit Build(VectraParser.ProgramContext tree, List<Diagnostic> diagnostics) =>
-        (CompilationUnit)new AstBuilder(diagnostics).Visit(tree);
+    public static CompilationUnit Build(VectraParser.ProgramContext tree, List<Diagnostic> diagnostics, string path) =>
+        (CompilationUnit)new AstBuilder(diagnostics, path).Visit(tree);
 
     public override Node VisitProgram(VectraParser.ProgramContext ctx) =>
         new CompilationUnit(
             SpanOf(ctx.Start),
             ctx.enterDecl().Select(e => (EnterDecl)Visit(e)).ToList(),
-            (SpaceDecl)Visit(ctx.spaceDecl()));
+            (SpaceDecl)Visit(ctx.spaceDecl()), _path);
 
     public override Node VisitEnterDecl(VectraParser.EnterDeclContext ctx) =>
         new EnterDecl(SpanOf(ctx.Start), (QualifiedName)Visit(ctx.qualifiedName()));
@@ -412,5 +417,5 @@ public sealed class AstBuilder : VectraParserBaseVisitor<Node>
     }
 
     private void Report(string code, Span span, string message) => _diagnostics.Add(new(code, span.Line, span.Column,
-        span.Length, message, DiagnosticSeverity.Error));
+        span.Length, message, _path, DiagnosticSeverity.Error));
 }

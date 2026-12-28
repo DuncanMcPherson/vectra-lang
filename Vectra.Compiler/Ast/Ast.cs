@@ -17,7 +17,8 @@ public sealed record QualifiedName(Span Span, IReadOnlyList<string> Segments) : 
 public sealed record CompilationUnit(
     Span Span,
     IReadOnlyList<EnterDecl> Enters,
-    SpaceDecl Space) : Node(Span);
+    SpaceDecl Space,
+    string FileName) : Node(Span);
 
 public sealed record EnterDecl(Span Span, QualifiedName Name) : Node(Span);
 

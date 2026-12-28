@@ -19,9 +19,10 @@ internal sealed class BodyChecker
 
     private readonly List<Dictionary<string, TypedSymbol>> _scopes = new();
     private VType _returnType = VTypes.Void;
+    private readonly string _path;
 
     public BodyChecker(SemanticModel model, DiagnosticBag diag, TypeResolver types, ClassSymbol cls,
-        UnitContext ctx, bool inConstructor, bool isStatic)
+        UnitContext ctx, string path, bool inConstructor, bool isStatic)
     {
         _model = model;
         _diag = diag;
@@ -30,6 +31,7 @@ internal sealed class BodyChecker
         _ctx = ctx;
         _inConstructor = inConstructor;
         _isStatic = isStatic;
+        _path = path;
     }
 
     // ---------- Entry points ----------
@@ -52,7 +54,7 @@ internal sealed class BodyChecker
             CheckStmt(statement);
         
         if (!ReferenceEquals(returnType, VTypes.Void) && body.Statements.All(CanComplete))
-            _diag.Error(SemanticDiagnosticCodes.MissingReturn, body.Span, "Not all code paths return a value");
+            _diag.Error(SemanticDiagnosticCodes.MissingReturn, body.Span, "Not all code paths return a value", _path);
 
         PopScope();
     }
@@ -78,7 +80,7 @@ internal sealed class BodyChecker
         if (FindLocal(name) is not null)
         {
             _diag.Error(SemanticDiagnosticCodes.DuplicateLocal, declaration.Span,
-                $"A local or parameter named '{name}' is already in scope.");
+                $"A local or parameter named '{name}' is already in scope.", _path);
             return;
         }
 
@@ -130,7 +132,7 @@ internal sealed class BodyChecker
                 break;
             case BreakStmt or ContinueStmt when _loopDepth == 0:
                 _diag.Error(SemanticDiagnosticCodes.OutsideLoop, statement.Span,
-                    $"'{(statement is BreakStmt ? "break" : "continue")}' can only be used inside a loop.");
+                    $"'{(statement is BreakStmt ? "break" : "continue")}' can only be used inside a loop.", _path);
                 break;
         }
     }
@@ -160,7 +162,7 @@ internal sealed class BodyChecker
             if (ReferenceEquals(type, VTypes.Void) || type is NullType)
             {
                 _diag.Error(SemanticDiagnosticCodes.CannotInfer, decl.Span,
-                    $"Cannot infer the type of '{decl.Name}' from {(type is NullType ? "'null'" : "an expression with no value")}.");
+                    $"Cannot infer the type of '{decl.Name}' from {(type is NullType ? "'null'" : "an expression with no value")}.", _path);
                 type = VTypes.Error;
             }
         }
@@ -182,13 +184,13 @@ internal sealed class BodyChecker
         {
             if (expectsValue && _returnType is not ErrorType)
                 _diag.Error(SemanticDiagnosticCodes.InvalidReturn, ret.Span,
-                    $"A value of type '{_returnType}' must be returned.");
+                    $"A value of type '{_returnType}' must be returned.", _path);
             return;
         }
 
         var type = CheckExpr(ret.Value);
         if (!expectsValue)
-            _diag.Error(SemanticDiagnosticCodes.InvalidReturn, ret.Span, "A void method cannot return a value.");
+            _diag.Error(SemanticDiagnosticCodes.InvalidReturn, ret.Span, "A void method cannot return a value.", _path);
         else
             RequireAssignable(type, _returnType, ret.Value.Span);
     }
@@ -198,7 +200,7 @@ internal sealed class BodyChecker
         var type = CheckExpr(condition);
         if (type is not ErrorType && !ReferenceEquals(type, VTypes.Bool))
             _diag.Error(SemanticDiagnosticCodes.ConditionNotBool, condition.Span,
-                $"Condition must be a 'bool', not '{type}'.");
+                $"Condition must be a 'bool', not '{type}'.", _path);
     }
 
     private void RequireAssignable(VType from, VType to, Span span)
@@ -206,7 +208,7 @@ internal sealed class BodyChecker
         if (VTypes.IsAssignable(from, to)) return;
 
         var hint = VTypes.IsNumeric(from) && VTypes.IsNumeric(to) ? $" Use 'as {to}' to convert explicitly." : "";
-        _diag.Error(SemanticDiagnosticCodes.TypeMismatch, span, $"Cannot convert '{from}' to '{to}'.{hint}");
+        _diag.Error(SemanticDiagnosticCodes.TypeMismatch, span, $"Cannot convert '{from}' to '{to}'.{hint}", _path);
     }
 
     // ---------- Expressions ----------
@@ -224,7 +226,7 @@ internal sealed class BodyChecker
         {
             case LiteralExpr literal:
                 if (literal is { Kind: LiteralKind.Int, Value: long and (> int.MaxValue or < int.MinValue)})
-                    _diag.Error(DiagnosticCodes.LiteralOutOfRange, literal.Span, "Integer literal is out of range for 'int'");
+                    _diag.Error(DiagnosticCodes.LiteralOutOfRange, literal.Span, "Integer literal is out of range for 'int'", _path);
                 return literal.Kind switch
                 {
                     LiteralKind.Int => VTypes.Int,
@@ -238,7 +240,7 @@ internal sealed class BodyChecker
             case ThisExpr:
                 if (!_isStatic) return _class.Type;
                 _diag.Error(SemanticDiagnosticCodes.InvalidMemberAccess, expr.Span,
-                    "'this' cannot be used in a static context.");
+                    "'this' cannot be used in a static context.", _path);
                 return VTypes.Error;
             case UnaryExpr unary:
                 return CheckUnary(unary);
@@ -278,7 +280,7 @@ internal sealed class BodyChecker
 
         var op = unary.Op == UnaryOp.Negate ? "-" : "!";
         _diag.Error(SemanticDiagnosticCodes.InvalidOperands, unary.Span,
-            $"Operator '{op}' cannot be applied to '{operand}'.");
+            $"Operator '{op}' cannot be applied to '{operand}'.", _path);
         return VTypes.Error;
     }
 
@@ -305,7 +307,7 @@ internal sealed class BodyChecker
     {
         var hint = VTypes.IsNumeric(left) && VTypes.IsNumeric(right) ? " Use 'as' to convert one side." : "";
         _diag.Error(SemanticDiagnosticCodes.InvalidOperands, span,
-            $"Operator '{OperatorText(op)}' cannot be applied to '{left}' and '{right}'.{hint}");
+            $"Operator '{OperatorText(op)}' cannot be applied to '{left}' and '{right}'.{hint}", _path);
     }
 
     /// <summary>The result type of `left op right`, or null when the operands are not allowed.</summary>
@@ -364,7 +366,7 @@ internal sealed class BodyChecker
 
         if (!ReferenceEquals(left, VTypes.Bool) || !ReferenceEquals(right, VTypes.Bool))
             _diag.Error(SemanticDiagnosticCodes.InvalidOperands, logical.Span,
-                $"Operator '{(logical.Op == LogicalOp.And ? "&&" : "||")}' cannot be applied to '{left}' and '{right}'.");
+                $"Operator '{(logical.Op == LogicalOp.And ? "&&" : "||")}' cannot be applied to '{left}' and '{right}'.", _path);
         return VTypes.Bool;
     }
 
@@ -397,7 +399,7 @@ internal sealed class BodyChecker
         if (!VTypes.IsNumeric(target))
         {
             _diag.Error(SemanticDiagnosticCodes.InvalidOperands, postfix.Span,
-                $"Operator '{(postfix.Op == IncDecOp.Increment ? "++" : "--")}' cannot be applied to '{target}'.");
+                $"Operator '{(postfix.Op == IncDecOp.Increment ? "++" : "--")}' cannot be applied to '{target}'.", _path);
             return VTypes.Error;
         }
 
@@ -439,7 +441,7 @@ internal sealed class BodyChecker
                           && (VTypes.IsNumeric(operand) || ReferenceEquals(operand, VTypes.Bool)));
         if (!allowed)
             _diag.Error(SemanticDiagnosticCodes.InvalidCast, cast.Span,
-                $"Cannot convert '{operand}' to '{target}' with 'as'.");
+                $"Cannot convert '{operand}' to '{target}' with 'as'.", _path);
         return target;
     }
 
@@ -459,7 +461,7 @@ internal sealed class BodyChecker
         {
             if (_isStatic && !data.IsStatic)
                 _diag.Error(SemanticDiagnosticCodes.InvalidMemberAccess, variable.Span,
-                    $"Cannot use instance member '{variable.Name}' from a static context.");
+                    $"Cannot use instance member '{variable.Name}' from a static context.", _path);
             _model.SetSymbol(variable, data);
             CheckDataAccess(data, variable.Span, read, write, viaThis: true);
             return data.Type;
@@ -468,19 +470,19 @@ internal sealed class BodyChecker
         if (_class.Methods.Any(m => m.Name == variable.Name))
         {
             _diag.Error(SemanticDiagnosticCodes.InvalidMemberAccess, variable.Span,
-                $"Method '{variable.Name}' cannot be used as a value. Call it with '()'.");
+                $"Method '{variable.Name}' cannot be used as a value. Call it with '()'.", _path);
             return VTypes.Error;
         }
 
         if (TypeResolver.FindClasses(variable.Name, _ctx).Count > 0)
         {
             _diag.Error(SemanticDiagnosticCodes.InvalidMemberAccess, variable.Span,
-                $"'{variable.Name}' is a type and cannot be used as a value.");
+                $"'{variable.Name}' is a type and cannot be used as a value.", _path);
             return VTypes.Error;
         }
 
         _diag.Error(SemanticDiagnosticCodes.UnknownName, variable.Span,
-            $"The name '{variable.Name}' does not exist in this scope.");
+            $"The name '{variable.Name}' does not exist in this scope.", _path);
         return VTypes.Error;
     }
 
@@ -497,7 +499,7 @@ internal sealed class BodyChecker
 
         if (found.Count > 1)
             _diag.Error(SemanticDiagnosticCodes.AmbiguousType, variable.Span,
-                TypeResolver.AmbiguityMessage(variable.Name, found));
+                TypeResolver.AmbiguityMessage(variable.Name, found), _path);
         else
             cls = found[0];
         return true;
@@ -510,16 +512,16 @@ internal sealed class BodyChecker
             case PropertySymbol property:
                 if (read && !property.CanRead)
                     _diag.Error(SemanticDiagnosticCodes.MissingAccessor, span,
-                        $"Property '{property.Name}' has no 'get' accessor.");
+                        $"Property '{property.Name}' has no 'get' accessor.", _path);
                 if (write && !property.CanWrite)
                     _diag.Error(SemanticDiagnosticCodes.MissingAccessor, span,
-                        $"Property '{property.Name}' has no 'set' accessor.");
+                        $"Property '{property.Name}' has no 'set' accessor.", _path);
                 break;
 
             // A readonly field may only be assigned through `this` inside its own class's constructor.
             case FieldSymbol { IsReadonly: true } field when write && !(viaThis && _inConstructor && field.Owner == _class):
                 _diag.Error(SemanticDiagnosticCodes.ReadonlyAssignment, span,
-                    $"Readonly field '{field.Name}' can only be assigned in its class's constructor.");
+                    $"Readonly field '{field.Name}' can only be assigned in its class's constructor.", _path);
                 break;
         }
     }
@@ -541,7 +543,7 @@ internal sealed class BodyChecker
             if (!staticData.IsStatic)
             {
                 _diag.Error(SemanticDiagnosticCodes.InvalidMemberAccess, get.Span,
-                    $"'{staticClass.Name}.{get.Name}' is an instance member and needs an object, not a type name.");
+                    $"'{staticClass.Name}.{get.Name}' is an instance member and needs an object, not a type name.", _path);
                 return VTypes.Error;
             }
 
@@ -556,7 +558,7 @@ internal sealed class BodyChecker
         if (objectType is not ClassType classType)
         {
             _diag.Error(SemanticDiagnosticCodes.UnknownMember, get.Span,
-                $"Type '{objectType}' has no members.");
+                $"Type '{objectType}' has no members.", _path);
             return VTypes.Error;
         }
 
@@ -565,7 +567,7 @@ internal sealed class BodyChecker
         {
             if (classType.Symbol.Methods.Any(m => m.Name == get.Name))
                 _diag.Error(SemanticDiagnosticCodes.InvalidMemberAccess, get.Span,
-                    $"Method '{get.Name}' cannot be used as a value. Call it with '()'.");
+                    $"Method '{get.Name}' cannot be used as a value. Call it with '()'.", _path);
             else
                 ReportUnknownMember(get, classType.Symbol.Name);
             return VTypes.Error;
@@ -578,7 +580,7 @@ internal sealed class BodyChecker
 
     private void ReportUnknownMember(GetExpr get, string typeName) =>
         _diag.Error(SemanticDiagnosticCodes.UnknownMember, get.Span,
-            $"Type '{typeName}' has no member named '{get.Name}'.");
+            $"Type '{typeName}' has no member named '{get.Name}'.", _path);
 
     // ---------- Calls and construction ----------
 
@@ -595,7 +597,7 @@ internal sealed class BodyChecker
                 if (FindLocal(variable.Name) is not null || FindData(_class, variable.Name) is not null)
                 {
                     _diag.Error(SemanticDiagnosticCodes.NotCallable, call.Span,
-                        $"'{variable.Name}' is not a method and cannot be called.");
+                        $"'{variable.Name}' is not a method and cannot be called.", _path);
                     return VTypes.Error;
                 }
 
@@ -604,7 +606,7 @@ internal sealed class BodyChecker
                 if (candidates.Count == 0)
                 {
                     _diag.Error(SemanticDiagnosticCodes.UnknownName, variable.Span,
-                        $"The method '{variable.Name}' does not exist in '{_class.Name}'.");
+                        $"The method '{variable.Name}' does not exist in '{_class.Name}'.", _path);
                     return VTypes.Error;
                 }
 
@@ -625,7 +627,7 @@ internal sealed class BodyChecker
                 if (candidates.Count == 0)
                 {
                     _diag.Error(SemanticDiagnosticCodes.InvalidMemberAccess, get.Span,
-                        $"'{staticClass.Name}.{get.Name}' is an instance method and needs an object, not a type name.");
+                        $"'{staticClass.Name}.{get.Name}' is an instance method and needs an object, not a type name.", _path);
                     return VTypes.Error;
                 }
 
@@ -640,7 +642,7 @@ internal sealed class BodyChecker
                 if (objectType is not ClassType classType)
                 {
                     _diag.Error(SemanticDiagnosticCodes.UnknownMember, get.Span,
-                        $"Type '{objectType}' has no members.");
+                        $"Type '{objectType}' has no members.", _path);
                     return VTypes.Error;
                 }
 
@@ -656,7 +658,7 @@ internal sealed class BodyChecker
             }
 
             default:
-                _diag.Error(SemanticDiagnosticCodes.NotCallable, call.Span, "This expression cannot be called.");
+                _diag.Error(SemanticDiagnosticCodes.NotCallable, call.Span, "This expression cannot be called.", _path);
                 return VTypes.Error;
         }
 
@@ -664,7 +666,7 @@ internal sealed class BodyChecker
         if (chosen is null) return VTypes.Error;
         if (_isStatic && call.Callee is VariableExpr && !chosen.IsStatic)
             _diag.Error(SemanticDiagnosticCodes.InvalidMemberAccess, call.Span,
-                $"Cannot use instance method '{display}' from a static context.");
+                $"Cannot use instance method '{display}' from a static context.", _path);
 
         _model.SetSymbol(call, chosen);
         return chosen.ReturnType;
@@ -679,7 +681,7 @@ internal sealed class BodyChecker
         if (type is not ClassType classType || classType.Symbol.Constructors.Count == 0)
         {
             _diag.Error(SemanticDiagnosticCodes.NotInstantiable, newExpr.Span,
-                $"Type '{type}' cannot be instantiated with 'new'.");
+                $"Type '{type}' cannot be instantiated with 'new'.", _path);
             return VTypes.Error;
         }
 
@@ -713,12 +715,12 @@ internal sealed class BodyChecker
             if (exact.Count == 1) return exact[0];
 
             _diag.Error(SemanticDiagnosticCodes.AmbiguousCall, span,
-                $"The call to '{display}' is ambiguous between {applicable.Count} overloads.");
+                $"The call to '{display}' is ambiguous between {applicable.Count} overloads.", _path);
             return null;
         }
 
         _diag.Error(SemanticDiagnosticCodes.NoMatchingOverload, span,
-            $"No overload of '{display}' accepts ({string.Join(", ", args)}).");
+            $"No overload of '{display}' accepts ({string.Join(", ", args)}).", _path);
         return null;
     }
 

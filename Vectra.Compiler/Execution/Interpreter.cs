@@ -58,14 +58,14 @@ public sealed class Interpreter
         catch (RuntimeError error)
         {
             return new RunResult(1, new Diagnostic(error.Code, error.Span.Line, error.Span.Column, error.Span.Length,
-                error.Message,
+                error.Message, string.Empty,
                 DiagnosticSeverity.Error));
         }
         catch (Exception ex)
         {
             return new RunResult(1,
                 new Diagnostic(RuntimeDiagnosticCodes.InternalError, 0, 0, 0,
-                    $"Internal interpreter error: {ex.GetType().Name}: {ex.Message}", DiagnosticSeverity.Error));
+                    $"Internal interpreter error: {ex.GetType().Name}: {ex.Message}", string.Empty, DiagnosticSeverity.Error));
         }
     }
 

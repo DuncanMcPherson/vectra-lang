@@ -88,10 +88,10 @@ internal sealed class TypeResolver
             case 1:
                 return found[0].Type;
             case 0:
-                _diag.Error(SemanticDiagnosticCodes.UnknownType, type.Span, $"Unknown type '{type.Name}'.");
+                _diag.Error(SemanticDiagnosticCodes.UnknownType, type.Span, $"Unknown type '{type.Name}'.", string.Empty);
                 return VTypes.Error;
             default:
-                _diag.Error(SemanticDiagnosticCodes.AmbiguousType, type.Span, AmbiguityMessage(type.Name, found));
+                _diag.Error(SemanticDiagnosticCodes.AmbiguousType, type.Span, AmbiguityMessage(type.Name, found), string.Empty);
                 return VTypes.Error;
         }
     }
