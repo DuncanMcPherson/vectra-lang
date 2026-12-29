@@ -586,7 +586,7 @@ internal sealed class BodyChecker
 
     private VType CheckCall(CallExpr call)
     {
-        var args = call.Arguments.Select(CheckExpr).ToList();
+        var args = call.Arguments.Select(a => CheckExpr(a)).ToList();
 
         List<MethodSymbol> candidates;
         string display;
@@ -645,6 +645,7 @@ internal sealed class BodyChecker
                         $"Type '{objectType}' has no members.", _path);
                     return VTypes.Error;
                 }
+                var own = classType.Symbol.Methods.Where(m => m.Name == get.Name).ToList();
 
                 candidates = classType.Symbol.Methods.Where(m => m.Name == get.Name).ToList();
                 if (candidates.Count == 0)

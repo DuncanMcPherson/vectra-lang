@@ -66,6 +66,7 @@ public static class VTypes
     {
         if (from is ErrorType || to is ErrorType) return true;
         if (ReferenceEquals(from, to)) return true;
+        if (to is ClassType { Symbol.IsObject: true }) return !ReferenceEquals(from, Void);
         return from is NullType && to is ClassType;
     }
 }
