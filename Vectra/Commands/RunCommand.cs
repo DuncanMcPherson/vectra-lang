@@ -52,7 +52,6 @@ public class RunCommand : BaseCommand<RunCommand.Settings>
 
         List<CompilationUnit> files = [];
         List<Diagnostic> errors = [];
-        bool succeededParse = true;
 
         foreach (var file in module.Sources)
         {
@@ -69,7 +68,6 @@ public class RunCommand : BaseCommand<RunCommand.Settings>
             if (!parsed.Success)
             {
                 errors.AddRange(parsed.Diagnostics);
-                succeededParse = false;
                 continue;
             }
 
@@ -79,7 +77,7 @@ public class RunCommand : BaseCommand<RunCommand.Settings>
             errors.AddRange(diagnostics);
         }
 
-        if (errors.Count > 0 || !succeededParse)
+        if (errors.Count > 0 || files.Count == 0)
         {
             renderer.RenderAll(errors);
             return 1;
