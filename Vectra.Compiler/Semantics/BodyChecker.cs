@@ -168,7 +168,7 @@ internal sealed class BodyChecker
         }
         else
         {
-            type = _types.Resolve(decl.Type, _ctx);
+            type = _types.Resolve(decl.Type, _ctx, _path);
             if (decl.Initializer is not null)
                 RequireAssignable(CheckExpr(decl.Initializer), type, decl.Initializer.Span);
         }
@@ -431,7 +431,7 @@ internal sealed class BodyChecker
     private VType CheckCast(CastExpr cast)
     {
         var operand = CheckExpr(cast.Operand);
-        var target = _types.Resolve(cast.Target, _ctx);
+        var target = _types.Resolve(cast.Target, _ctx, _path);
         if (operand is ErrorType || target is ErrorType) return target;
 
         // int <-> float, plus int/float/bool `as string` so numbers can be printed until a real formatting story exists.
@@ -676,7 +676,7 @@ internal sealed class BodyChecker
     private VType CheckNew(NewExpr newExpr)
     {
         var args = newExpr.Arguments.Select(CheckExpr).ToList();
-        var type = _types.Resolve(newExpr.Type, _ctx);
+        var type = _types.Resolve(newExpr.Type, _ctx, _path);
         if (type is ErrorType) return VTypes.Error;
 
         if (type is not ClassType classType || classType.Symbol.Constructors.Count == 0)
