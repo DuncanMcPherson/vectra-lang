@@ -83,7 +83,7 @@ internal sealed class Declarer
                 {
                     RequireStatic(field, cls, path);
                     InvalidModifiers(field, path, Modifiers.Sealed, Modifiers.Abstract, Modifiers.Virtual, Modifiers.Override);
-                    var type = _types.Resolve(field.Type, ctx);
+                    var type = _types.Resolve(field.Type, ctx, path);
                     var symbol = new FieldSymbol(field.Name, cls, type, field.Modifiers);
                     if (AddData(cls, symbol, field.Span, entry.FileName)) _model.SetSymbol(field, symbol);
                     break;
@@ -93,7 +93,7 @@ internal sealed class Declarer
                 {
                     RequireStatic(property, cls, path);
                     InvalidModifiers(property, path, Modifiers.Sealed, Modifiers.Abstract, Modifiers.Virtual, Modifiers.Override);
-                    var type = _types.Resolve(property.Type, ctx);
+                    var type = _types.Resolve(property.Type, ctx, path);
                     foreach (var kind in new[] { AccessorKind.Get, AccessorKind.Set })
                     {
                         if (property.Accessors.Count(a => a.Kind == kind) > 1)
@@ -112,7 +112,7 @@ internal sealed class Declarer
                 {
                     RequireStatic(method, cls, path);
                     InvalidModifiers(method, path, Modifiers.Readonly, Modifiers.Sealed, Modifiers.Override); // TODO: Remove override when we implement inheritance and overriding base methods
-                    var returnType = method.ReturnType is null ? VTypes.Void : _types.Resolve(method.ReturnType, ctx);
+                    var returnType = method.ReturnType is null ? VTypes.Void : _types.Resolve(method.ReturnType, ctx, path);
                     var parameters = DeclareParams(method.Params, ctx, path);
                     var symbol = new MethodSymbol(method.Name, cls, returnType, parameters, method.Modifiers);
 
@@ -221,7 +221,7 @@ internal sealed class Declarer
         var result = new List<ParameterSymbol>();
         foreach (var param in parameters)
         {
-            var type = _types.Resolve(param.Type, ctx);
+            var type = _types.Resolve(param.Type, ctx, path);
             if (result.Any(p => p.Name == param.Name))
                 _diag.Error(SemanticDiagnosticCodes.DuplicateLocal, param.Span, $"Duplicate parameter '{param.Name}'.", path);
 

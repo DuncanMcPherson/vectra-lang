@@ -6,6 +6,7 @@ namespace Vectra.Compiler.Semantics;
 public sealed class SymbolTable
 {
     public SpaceSymbol Root { get; } = new("", null);
+    public ClassSymbol ObjectClass { get; set; } = null!;
 
     public SpaceSymbol GetOrCreateSpace(IReadOnlyList<string> segments)
     {
@@ -77,7 +78,7 @@ internal sealed class TypeResolver
     public static string AmbiguityMessage(string name, List<ClassSymbol> candidates) =>
         $"Type '{name}' is ambiguous between {string.Join(" and ", candidates.Select(c => c.FullName))}.";
 
-    public VType Resolve(TypeRef type, UnitContext ctx)
+    public VType Resolve(TypeRef type, UnitContext ctx, string path)
     {
         var primitive = VTypes.Primitive(type.Name);
         if (primitive is not null) return primitive;
@@ -88,10 +89,10 @@ internal sealed class TypeResolver
             case 1:
                 return found[0].Type;
             case 0:
-                _diag.Error(SemanticDiagnosticCodes.UnknownType, type.Span, $"Unknown type '{type.Name}'.", string.Empty);
+                _diag.Error(SemanticDiagnosticCodes.UnknownType, type.Span, $"Unknown type '{type.Name}'.", path);
                 return VTypes.Error;
             default:
-                _diag.Error(SemanticDiagnosticCodes.AmbiguousType, type.Span, AmbiguityMessage(type.Name, found), string.Empty);
+                _diag.Error(SemanticDiagnosticCodes.AmbiguousType, type.Span, AmbiguityMessage(type.Name, found), path);
                 return VTypes.Error;
         }
     }

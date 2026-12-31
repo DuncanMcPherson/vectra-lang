@@ -37,6 +37,7 @@ public sealed class ClassSymbol : Symbol
     public Modifiers Modifiers { get; }
     public bool IsBuiltin { get; }
     public ClassType Type { get; }
+    public bool IsObject { get; init; }
 
     /// <summary>Fields and properties share one namespace.</summary>
     public Dictionary<string, DataMemberSymbol> DataMembers { get; } = new();

@@ -168,7 +168,7 @@ internal sealed class BodyChecker
         }
         else
         {
-            type = _types.Resolve(decl.Type, _ctx);
+            type = _types.Resolve(decl.Type, _ctx, _path);
             if (decl.Initializer is not null)
                 RequireAssignable(CheckExpr(decl.Initializer), type, decl.Initializer.Span);
         }
@@ -431,7 +431,7 @@ internal sealed class BodyChecker
     private VType CheckCast(CastExpr cast)
     {
         var operand = CheckExpr(cast.Operand);
-        var target = _types.Resolve(cast.Target, _ctx);
+        var target = _types.Resolve(cast.Target, _ctx, _path);
         if (operand is ErrorType || target is ErrorType) return target;
 
         // int <-> float, plus int/float/bool `as string` so numbers can be printed until a real formatting story exists.
@@ -586,7 +586,7 @@ internal sealed class BodyChecker
 
     private VType CheckCall(CallExpr call)
     {
-        var args = call.Arguments.Select(CheckExpr).ToList();
+        var args = call.Arguments.Select(a => CheckExpr(a)).ToList();
 
         List<MethodSymbol> candidates;
         string display;
@@ -639,21 +639,22 @@ internal sealed class BodyChecker
             {
                 var objectType = CheckExpr(get.Object);
                 if (objectType is ErrorType) return VTypes.Error;
-                if (objectType is not ClassType classType)
+                var objectMethods = _model.Table.ObjectClass.Methods;
+                candidates = objectType switch
                 {
-                    _diag.Error(SemanticDiagnosticCodes.UnknownMember, get.Span,
-                        $"Type '{objectType}' has no members.", _path);
-                    return VTypes.Error;
-                }
-
-                candidates = classType.Symbol.Methods.Where(m => m.Name == get.Name).ToList();
+                    ClassType { Symbol.IsObject: true } => objectMethods,
+                    ClassType c => [..c.Symbol.Methods.Concat(objectMethods)],
+                    PrimitiveType when objectType != VTypes.Void => objectMethods,
+                    _ => throw new ArgumentOutOfRangeException(nameof(objectType), objectType, null)
+                };
+                candidates = candidates.Where(m => m.Name == get.Name).ToList();
                 if (candidates.Count == 0)
                 {
-                    ReportUnknownMember(get, classType.Symbol.Name);
+                    ReportUnknownMember(get, objectType.Name);
                     return VTypes.Error;
                 }
 
-                display = $"{classType.Symbol.Name}.{get.Name}";
+                display = $"{objectType.Name}.{get.Name}";
                 break;
             }
 
@@ -675,7 +676,7 @@ internal sealed class BodyChecker
     private VType CheckNew(NewExpr newExpr)
     {
         var args = newExpr.Arguments.Select(CheckExpr).ToList();
-        var type = _types.Resolve(newExpr.Type, _ctx);
+        var type = _types.Resolve(newExpr.Type, _ctx, _path);
         if (type is ErrorType) return VTypes.Error;
 
         if (type is not ClassType classType || classType.Symbol.Constructors.Count == 0)

@@ -30,6 +30,7 @@ public static class RuntimeDiagnosticCodes
     public const string AmbiguousEntryPoint = "VEC3101";
     public const string InvalidEntryPoint = "VEC3102";
     public const string InternalError = "VEC3999";
+    public const string InvalidBodyThis = "VEC3008";
 }
 
 public sealed record RunResult(int ExitCode, Diagnostic? Error)
