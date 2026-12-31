@@ -6,6 +6,7 @@ namespace Vectra.Compiler.Semantics;
 public sealed class SymbolTable
 {
     public SpaceSymbol Root { get; } = new("", null);
+    public ClassSymbol ObjectClass { get; set; } = null!;
 
     public SpaceSymbol GetOrCreateSpace(IReadOnlyList<string> segments)
     {

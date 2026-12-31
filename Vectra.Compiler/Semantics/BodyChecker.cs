@@ -639,22 +639,22 @@ internal sealed class BodyChecker
             {
                 var objectType = CheckExpr(get.Object);
                 if (objectType is ErrorType) return VTypes.Error;
-                if (objectType is not ClassType classType)
+                var objectMethods = _model.Table.ObjectClass.Methods;
+                candidates = objectType switch
                 {
-                    _diag.Error(SemanticDiagnosticCodes.UnknownMember, get.Span,
-                        $"Type '{objectType}' has no members.", _path);
-                    return VTypes.Error;
-                }
-                var own = classType.Symbol.Methods.Where(m => m.Name == get.Name).ToList();
-
-                candidates = classType.Symbol.Methods.Where(m => m.Name == get.Name).ToList();
+                    ClassType { Symbol.IsObject: true } => objectMethods,
+                    ClassType c => [..c.Symbol.Methods.Concat(objectMethods)],
+                    PrimitiveType when objectType != VTypes.Void => objectMethods,
+                    _ => throw new ArgumentOutOfRangeException(nameof(objectType), objectType, null)
+                };
+                candidates = candidates.Where(m => m.Name == get.Name).ToList();
                 if (candidates.Count == 0)
                 {
-                    ReportUnknownMember(get, classType.Symbol.Name);
+                    ReportUnknownMember(get, objectType.Name);
                     return VTypes.Error;
                 }
 
-                display = $"{classType.Symbol.Name}.{get.Name}";
+                display = $"{objectType.Name}.{get.Name}";
                 break;
             }
 

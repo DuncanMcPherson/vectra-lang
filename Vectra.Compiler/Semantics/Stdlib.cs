@@ -23,6 +23,7 @@ internal static class Stdlib
         AddMethod(obj, "GetTypeName", VTypes.String);
         AddMethod(obj, "GetHashCode", VTypes.Int);
         AddMethod(obj, "Equals", VTypes.Bool, obj.Type);
+        table.ObjectClass = obj;
         space.Classes[obj.Name] = obj;
         
         var console = new ClassSymbol("Console", space, null, Modifiers.Public | Modifiers.Static, isBuiltin: true);

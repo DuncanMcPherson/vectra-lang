@@ -151,13 +151,13 @@ public sealed class Interpreter
         return null;
     }
 
-    private object? InvokeMethod(MethodSymbol method, ObjectInstance? self, object?[] args, Span span)
+    private object? InvokeMethod(MethodSymbol method, object? self, object?[] args, Span span)
     {
-        if (method.Owner.IsBuiltin) return InvokeBuiltin(method, args);
+        if (method.Owner.IsBuiltin) return InvokeBuiltin(method, self, args);
         return RunBody(_methods[method].Body, method.Parameters, args, self, method.ReturnType, method.Name, span);
     }
 
-    private object? InvokeBuiltin(MethodSymbol method, object?[] args)
+    private object? InvokeBuiltin(MethodSymbol method, object? self, object?[] args)
     {
         switch ($"{method.Owner.Name}.{method.Name}")
         {
@@ -169,6 +169,14 @@ public sealed class Interpreter
                 return null;
             case "Console.ReadLine":
                 return _io.ReadLine();
+            case "object.ToString":
+                return Stringify(self);
+            case "object.GetTypeName":
+                return TypeNameOf(self!);
+            case "object.Equals":
+                return self!.Equals(args[0]);
+            case "object.GetHashCode":
+                return self!.GetHashCode();
             default:
                 throw new InvalidOperationException(
                     $"Built-in '{method.Owner.Name}.{method.Name}' has no implementation.");
@@ -197,7 +205,7 @@ public sealed class Interpreter
     }
 
     private object? RunBody(BlockStmt body, IReadOnlyList<ParameterSymbol> parameters, object?[] args,
-        ObjectInstance? self, VType returnType, string name, Span span)
+        object? self, VType returnType, string name, Span span)
     {
         if (++_depth > MaxCallDepth)
         {
@@ -206,9 +214,19 @@ public sealed class Interpreter
                 $"Call depth exceeded {MaxCallDepth} (infinite recursion?).");
         }
 
+        ObjectInstance? instance = null;
+        if (self is ObjectInstance objectInstance)
+        {
+            instance = objectInstance;
+        } else if (self is not null)
+        {
+            throw new RuntimeError(RuntimeDiagnosticCodes.InvalidBodyThis, span,
+                "Attempted to run a body with `this` set to a primitive.");
+        }
+
         try
         {
-            var frame = new Frame(self);
+            var frame = new Frame(instance);
             for (var i = 0; i < parameters.Count; i++)
                 frame.Locals[parameters[i]] = args[i];
 
@@ -419,7 +437,7 @@ public sealed class Interpreter
 
     private static bool AreEqual(object? left, object? right)
     {
-        if (left is double x && right is double y) return Math.Abs(x - y) < 0.01;
+        if (left is double x && right is double y) return x == y;
         return Equals(left, right);
     }
 
@@ -590,7 +608,7 @@ public sealed class Interpreter
     private object? EvalCall(CallExpr call, Frame frame)
     {
         var method = (MethodSymbol)_model.SymbolOf(call)!;
-        ObjectInstance? self = null;
+        object? self = null;
 
         switch (call.Callee)
         {
@@ -606,7 +624,7 @@ public sealed class Interpreter
                         $"Cannot call '{get.Name}' on null.");
                 }
 
-                self = (ObjectInstance)receiver;
+                self = receiver;
                 break;
         }
 
@@ -639,6 +657,7 @@ public sealed class Interpreter
         double number => FormatFloat(number),
         bool flag => flag ? "true" : "false",
         string text => text,
+        ObjectInstance instance => instance.Class.FullName,
         _ => ""
     };
 
@@ -650,4 +669,14 @@ public sealed class Interpreter
         var text = value.ToString("R", CultureInfo.InvariantCulture);
         return text.Contains('.') || text.Contains('E') ? text : text + ".0";
     }
+
+    private static string TypeNameOf(object value) => value switch
+    {
+        int => "int",
+        double => "float",
+        bool => "bool",
+        string => "string",
+        ObjectInstance instance => instance.Class.FullName,
+        _ => throw new InvalidOperationException($"Unknown runtime type '{value.GetType().Name}'.")
+    };
 }
